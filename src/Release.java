@@ -13,23 +13,29 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONException;
 
 /**
- * the latest Phigros++ release, from the manifest mod/scripts/release.sh signs with the release key: its version, the
- * game versions it runs on and the libphigrospp.so to patch them with
+ * the latest Phigros++ release of a channel, from the manifest mod/scripts/release.sh signs with the release key: its
+ * version, the game versions it runs on and the libphigrospp.so to patch them with
  */
 final class Release {
     // what a release needs of its installer, the number its manifest starts with: 2 is an app opened by phigrospp:// links
     private static final int FORMAT = 2;
-    private static final String DOWNLOAD = "https://github.com/ggmolly/PhigrosPlusPlus/releases/latest/download/";
+    private static final String RELEASES = "https://github.com/ggmolly/PhigrosPlusPlus/releases/";
+    // github's latest release is never a pre-release, so betas are found in the newest releases, as the game does
+    private static final String NEWEST = "https://api.github.com/repos/ggmolly/PhigrosPlusPlus/releases?per_page=10";
     static final String INSTALLER = "https://github.com/ggmolly/PhigrosPlusPlus-Installer/releases/latest";
     final String version;
     final int nativeVersion; // mod/phigrospp/NATIVE: a release with the same one only changes lua, updated in game
     final List<String> games;
     final String lib;
     private final long size;
+    private final String download; // where the release's files are
 
-    private Release(Map<String, String> fields) {
+    private Release(Map<String, String> fields, String download) {
+        this.download = download;
         version = fields.get("version");
         nativeVersion = Integer.parseInt(fields.get("native"));
         games = Arrays.asList(fields.get("games").split(" "));
@@ -38,19 +44,36 @@ final class Release {
         size = Long.parseLong(lib[1]);
     }
 
-    static Release fetch(byte[] key) throws IOException {
-        byte[] signed = get(DOWNLOAD + "phigrospp.installer", 1 << 16);
+    static Release fetch(byte[] key, boolean beta) throws IOException {
+        String download = beta ? RELEASES + "download/" + newest() + "/" : RELEASES + "latest/download/";
+        byte[] signed = get(download + "phigrospp.installer", 1 << 16);
         byte[] message = Arrays.copyOfRange(signed, 64, signed.length);
         if (!Ed25519.verify(key, message, Arrays.copyOf(signed, 64))) throw new IOException("the release isn't signed by the release key");
         String[] lines = new String(message, StandardCharsets.UTF_8).split("\n");
         if (!lines[0].matches("phigros\\+\\+ installer [1-" + FORMAT + "]")) throw new IOException("the release is for a newer installer");
         Map<String, String> fields = new HashMap<>();
         for (String line : lines) fields.put(line.substring(0, Math.max(line.indexOf(' '), 0)), line.substring(line.indexOf(' ') + 1));
-        return new Release(fields);
+        return new Release(fields, download);
+    }
+
+    /** the tag of the highest version among the newest releases, beta or not */
+    private static String newest() throws IOException {
+        try {
+            JSONArray releases = new JSONArray(new String(get(NEWEST, 1 << 22), StandardCharsets.UTF_8));
+            String tag = null;
+            for (int i = 0; i < releases.length(); i++) {
+                String name = releases.getJSONObject(i).getString("tag_name");
+                if (tag == null || newer(name.substring(1), tag.substring(1))) tag = name;
+            }
+            if (tag == null) throw new IOException(NEWEST + ": no release");
+            return tag;
+        } catch (JSONException e) {
+            throw new IOException(NEWEST + ": " + e.getMessage());
+        }
     }
 
     byte[] lib() throws IOException {
-        byte[] data = get(DOWNLOAD + "libphigrospp.so", size);
+        byte[] data = get(download + "libphigrospp.so", size);
         if (data.length != size || !sha256(data).equals(lib)) throw new IOException("the downloaded libphigrospp.so isn't the release's");
         return data;
     }
@@ -70,14 +93,16 @@ final class Release {
         }
     }
 
-    /** whether version a ("1.2.3") comes after b */
+    /** whether version a ("1.2.3", "1.3.0-beta.2") comes after b, a beta coming before its release */
     static boolean newer(String a, String b) {
-        String[] x = a.split("\\."), y = b.split("\\.");
-        for (int i = 0; i < Math.max(x.length, y.length); i++) {
-            int p = i < x.length ? Integer.parseInt(x[i]) : 0, q = i < y.length ? Integer.parseInt(y[i]) : 0;
-            if (p != q) return p > q;
+        String[] x = a.split("-beta\\."), y = b.split("-beta\\.");
+        String[] p = x[0].split("\\."), q = y[0].split("\\.");
+        for (int i = 0; i < Math.max(p.length, q.length); i++) {
+            int m = i < p.length ? Integer.parseInt(p[i]) : 0, n = i < q.length ? Integer.parseInt(q[i]) : 0;
+            if (m != n) return m > n;
         }
-        return false;
+        int s = x.length > 1 ? Integer.parseInt(x[1]) : Integer.MAX_VALUE;
+        return s > (y.length > 1 ? Integer.parseInt(y[1]) : Integer.MAX_VALUE);
     }
 
     static String sha256(byte[] data) {

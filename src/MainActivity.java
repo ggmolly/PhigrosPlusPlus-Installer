@@ -74,6 +74,10 @@ public final class MainActivity extends Activity {
         {"phigros.tools on GitHub", "https://github.com/ggmolly/phigros-tools"},
     };
     private TextView game, state, status, percent, log, hint, newer;
+    // the channel, as the game's Updates channel: Stable follows the latest release, Beta the highest of the newest
+    private static final String[] CHANNELS = {"Stable", "Beta"};
+    private final TextView[] channels = new TextView[CHANNELS.length];
+    private volatile boolean beta;
     private LinearLayout column, body, main, details;
     private final SparseArray<Typeface> weights = new SparseArray<>();
     private Bar bar;
@@ -123,6 +127,22 @@ public final class MainActivity extends Activity {
         card.addView(game);
         card.addView(state);
 
+        // the game opening the installer names its own channel, which then stays
+        beta = getPreferences(MODE_PRIVATE).getBoolean("beta", false);
+        String asked = getIntent().getStringExtra("channel");
+        if (asked != null) save(asked.equals("Beta"));
+        LinearLayout picker = new LinearLayout(this);
+        for (int i = 0; i < CHANNELS.length; i++) {
+            boolean on = i == 1;
+            TextView choice = text(15, MUTED, 500);
+            choice.setText(CHANNELS[i]);
+            choice.setGravity(Gravity.CENTER);
+            choice.setOnClickListener(v -> choose(on));
+            channels[i] = choice;
+            picker.addView(choice, new LinearLayout.LayoutParams(0, dp(44), 1));
+        }
+        paint();
+
         install = new Button(this);
         install.setAllCaps(false);
         install.setTextSize(18);
@@ -157,6 +177,7 @@ public final class MainActivity extends Activity {
         main.addView(subtitle, spaced(-GLOW_ROOM + 2));
         main.addView(newer, spaced(6));
         main.addView(card, spaced(26));
+        main.addView(picker, spaced(12));
         main.addView(install, button);
         main.addView(progress, spaced(18));
         main.addView(bar, track);
@@ -213,7 +234,7 @@ public final class MainActivity extends Activity {
         setContentView(root);
         fit();
         // everything comes up in turn. the button keeps its own alpha, which says whether it can be tapped
-        View[] entering = {brand, subtitle, card, install, progress, details, notice, links};
+        View[] entering = {brand, subtitle, card, picker, install, progress, details, notice, links};
         for (int i = 0; i < entering.length; i++) {
             View view = entering[i];
             view.setTranslationY(dp(22));
@@ -226,14 +247,40 @@ public final class MainActivity extends Activity {
         check(false);
     }
 
-    // asks github for the latest release, at launch and when the screen is pulled down (pulled says so on screen)
+    private void save(boolean on) {
+        beta = on;
+        getPreferences(MODE_PRIVATE).edit().putBoolean("beta", on).apply();
+    }
+
+    private void paint() {
+        for (int i = 0; i < channels.length; i++) {
+            boolean picked = (i == 1) == beta;
+            channels[i].setBackground(picked ? new Slant(PANEL, HAIRLINE) : null);
+            channels[i].setTextColor(picked ? INK : MUTED);
+        }
+    }
+
+    private void choose(boolean on) {
+        if (busy || on == beta) return;
+        save(on);
+        release = null;
+        paint();
+        refresh();
+        check(false);
+    }
+
+    // asks github for the channel's latest release, at launch, when the channel changes and when the screen is pulled
+    // down (pulled says so on screen). an answer for the channel left is dropped
     private void check(boolean pulled) {
+        boolean channel = beta;
         new Thread(() -> {
             String result;
             try {
-                release = Release.fetch(key());
+                Release found = Release.fetch(key(), channel);
+                if (channel != beta) return;
+                release = found;
                 result = "Latest Phigros++: " + release.version;
-                log("release " + release.version + " for phigros " + TextUtils.join(" ", release.games));
+                log(CHANNELS[channel ? 1 : 0] + " release " + release.version + " for phigros " + TextUtils.join(" ", release.games));
             } catch (Exception e) {
                 result = "Couldn't reach GitHub, the built-in patch is used";
                 log("no release, using the built-in patch: " + e.getMessage());
@@ -450,7 +497,7 @@ public final class MainActivity extends Activity {
             boolean supported = games.contains(version);
             game.setText("Phigros " + version);
             state.setText(supported ? "Supported" + (release == null ? "" : " by Phigros++ " + release.version)
-                    : older(version, games.get(games.size() - 1)) ? "Update Phigros from the Play Store first"
+                    : Release.newer(games.get(games.size() - 1), version) ? "Update Phigros from the Play Store first"
                     : "Not supported by this Phigros++ yet");
             state.setTextColor(supported ? GLOW : WARN);
             String ours = installedVersion();
@@ -469,15 +516,6 @@ public final class MainActivity extends Activity {
     private void enable(boolean on) {
         install.setEnabled(on);
         install.setAlpha(on ? 1 : 0.35f);
-    }
-
-    private static boolean older(String version, String than) {
-        String[] a = version.split("\\."), b = than.split("\\.");
-        for (int i = 0; i < Math.max(a.length, b.length); i++) {
-            int x = i < a.length ? Integer.parseInt(a[i]) : 0, y = i < b.length ? Integer.parseInt(b[i]) : 0;
-            if (x != y) return x < y;
-        }
-        return false;
     }
 
     /** the game versions Phigros++ runs on: the release's, or mod/phigrospp/GAMES when the installer was built */
@@ -622,6 +660,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        String asked = intent.getStringExtra("channel");
+        if (asked != null) choose(asked.equals("Beta"));
         if (!intent.hasExtra(PackageInstaller.EXTRA_STATUS)) return;
         int code = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         log("install status " + code + ": " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
