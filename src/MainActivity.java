@@ -501,9 +501,13 @@ public final class MainActivity extends Activity {
                     : "Not supported by this Phigros++ yet");
             state.setTextColor(supported ? GLOW : WARN);
             String ours = installedVersion();
-            // lua updates arrive in game, so only a new game or native version calls for patching again
-            installed = version.equals(ours) && target() == installedNative();
-            install.setText((installed ? "Open" : ours == null ? "Install" : "Update") + " Phigros++  →");
+            String[] bundle = installedBundle();
+            // lua updates arrive in game, so only a new game or native version calls for patching again. a newer
+            // Phigros++ (a beta, with Stable picked) goes back to the channel's release
+            installed = version.equals(ours) && bundle != null && target() == Integer.parseInt(bundle[0]);
+            boolean back = !installed && bundle != null && release != null && Release.newer(bundle[1], release.version);
+            install.setText((installed ? "Open Phigros++" : back ? "Go back to Phigros++ " + release.version
+                : ours == null ? "Install Phigros++" : "Update Phigros++") + "  →");
             enable(!busy && (installed || supported));
         } catch (PackageManager.NameNotFoundException e) {
             game.setText("Phigros isn't installed");
@@ -542,17 +546,17 @@ public final class MainActivity extends Activity {
     private int target() {
         Release latest = release;
         try {
-            return latest != null ? latest.nativeVersion : nativeOf(asset("libphigrospp.so"));
+            return latest != null ? latest.nativeVersion : Integer.parseInt(bundleOf(asset("libphigrospp.so"))[0]);
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
     }
 
-    // a lib's built-in bundle starts with "phigros++ <native> <version>": its native version, -1 without one
-    private static int nativeOf(byte[] lib) {
-        Matcher line = Pattern.compile("phigros\\+\\+ (\\d+) \\d+\\.\\d+\\.\\d+")
+    // a lib's built-in bundle starts with "phigros++ <native> <version>": both, null without one
+    private static String[] bundleOf(byte[] lib) {
+        Matcher line = Pattern.compile("phigros\\+\\+ (\\d+) (\\d+\\.\\d+\\.\\d+(?:-beta\\.\\d+)?)")
             .matcher(new String(lib, StandardCharsets.ISO_8859_1));
-        return line.find() ? Integer.parseInt(line.group(1)) : -1;
+        return line.find() ? new String[] {line.group(1), line.group(2)} : null;
     }
 
     private byte[] asset(String name) throws IOException {
@@ -581,8 +585,8 @@ public final class MainActivity extends Activity {
         }
     }
 
-    // the native version of the libphigrospp.so inside the installed Phigros++, -1 when there's none
-    private int installedNative() {
+    // the built-in bundle's native version and version of the libphigrospp.so inside the installed Phigros++
+    private String[] installedBundle() {
         try {
             ApplicationInfo app = getPackageManager().getApplicationInfo(PACKAGE, 0);
             List<String> apks = new ArrayList<>(Arrays.asList(app.sourceDir));
@@ -590,12 +594,12 @@ public final class MainActivity extends Activity {
             for (String apk : apks) {
                 try (FileChannel in = new FileInputStream(apk).getChannel()) {
                     for (Zip.Entry e : Zip.entries(in))
-                        if (e.name.equals("lib/arm64-v8a/libphigrospp.so")) return nativeOf(Zip.read(in, e));
+                        if (e.name.equals("lib/arm64-v8a/libphigrospp.so")) return bundleOf(Zip.read(in, e));
                 }
             }
         } catch (PackageManager.NameNotFoundException | IOException ignored) {
         }
-        return -1;
+        return null;
     }
 
     private void install() {

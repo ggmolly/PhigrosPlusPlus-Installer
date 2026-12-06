@@ -18,7 +18,8 @@ Phigros++ updates itself from inside the game. When the game updates, or Phigros
 again and tap **Update**: your Phigros++ data is kept. Pull the screen down to check for a new release.
 
 **Stable** installs the latest release, **Beta** the newest one, beta or not, to try what's coming first. The game
-opens the installer on the channel picked in its Updates channel setting.
+opens the installer on the channel picked in its Updates channel setting. Going back to Stable from a beta installs
+the stable release again.
 
 The **Details** box lists your device, the game's files and each step: include a screenshot of it when reporting a
 problem.
