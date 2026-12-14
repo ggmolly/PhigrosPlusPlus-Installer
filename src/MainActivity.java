@@ -41,6 +41,7 @@ import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -534,12 +535,12 @@ public final class MainActivity extends Activity {
         return games;
     }
 
-    /** libphigrospp.so: the release's, checked against its manifest, or the one built in */
-    private byte[] payload() throws IOException {
+    /** what the game is patched with: the release's, checked against its manifest, or the one built in */
+    private Apk.Payload payload() throws IOException {
         Release latest = release;
-        if (latest == null) return asset("libphigrospp.so");
-        log("downloading libphigrospp.so " + latest.version);
-        return latest.lib();
+        if (latest == null) return new Apk.Payload(asset("libphigrospp.so"), sdkAsset("libdiscord_partner_sdk.so"), sdkAsset("discord.dex"));
+        log("downloading Phigros++ " + latest.version);
+        return latest.payload();
     }
 
     // the native version of the libphigrospp.so payload() gives
@@ -557,6 +558,15 @@ public final class MainActivity extends Activity {
         Matcher line = Pattern.compile("phigros\\+\\+ (\\d+) (\\d+\\.\\d+\\.\\d+(?:-beta\\.\\d+)?)")
             .matcher(new String(lib, StandardCharsets.ISO_8859_1));
         return line.find() ? new String[] {line.group(1), line.group(2)} : null;
+    }
+
+    // a part of discord's sdk, which the built-in patch of a release before it lacks
+    private byte[] sdkAsset(String name) throws IOException {
+        try {
+            return asset(name);
+        } catch (FileNotFoundException e) {
+            return null;
+        }
     }
 
     private byte[] asset(String name) throws IOException {
@@ -623,8 +633,8 @@ public final class MainActivity extends Activity {
             List<String> apks = apks();
             long total = 0, before = 0;
             for (String apk : apks) total += new File(apk).length();
-            byte[] lib = payload();
-            log("payload libphigrospp.so " + mb(lib.length));
+            Apk.Payload payload = payload();
+            log("payload libphigrospp.so " + mb(payload.lib.length) + (payload.sdk != null ? ", discord sdk " + mb(payload.sdk.length) : ""));
             Signer signer = new Signer(new File(getFilesDir(), "key"));
             id = installer.createSession(new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL));
             log("session " + id);
@@ -635,7 +645,7 @@ public final class MainActivity extends Activity {
                     String step = "Patching " + apk.getName() + " (" + (i + 1) + "/" + apks.size() + ")";
                     long start = SystemClock.elapsedRealtime(), offset = before, all = total;
                     try (OutputStream out = session.openWrite(apk.getName(), 0, -1)) {
-                        patched |= Apk.patch(apk, out, PACKAGE, lib, signer, read -> progress(step, (offset + read) * 1000 / all));
+                        patched |= Apk.patch(apk, out, PACKAGE, payload, signer, read -> progress(step, (offset + read) * 1000 / all));
                         session.fsync(out);
                     }
                     before += apk.length();

@@ -18,11 +18,12 @@ import org.json.JSONException;
 
 /**
  * the latest Phigros++ release of a channel, from the manifest mod/scripts/release.sh signs with the release key: its
- * version, the game versions it runs on and the libphigrospp.so to patch them with
+ * version, the game versions it runs on and the files to patch them with
  */
 final class Release {
-    // what a release needs of its installer, the number its manifest starts with: 2 is an app opened by phigrospp:// links
-    private static final int FORMAT = 2;
+    // what a release needs of its installer, the number its manifest starts with: 2 is an app opened by phigrospp://
+    // links, 3 has discord's sdk
+    private static final int FORMAT = 3;
     private static final String RELEASES = "https://github.com/ggmolly/PhigrosPlusPlus/releases/";
     // github's latest release is never a pre-release, so betas are found in the newest releases, as the game does
     private static final String NEWEST = "https://api.github.com/repos/ggmolly/PhigrosPlusPlus/releases?per_page=10";
@@ -30,18 +31,15 @@ final class Release {
     final String version;
     final int nativeVersion; // mod/phigrospp/NATIVE: a release with the same one only changes lua, updated in game
     final List<String> games;
-    final String lib;
-    private final long size;
+    private final Map<String, String> fields; // "<sha256> <size>" of each file, by its manifest line
     private final String download; // where the release's files are
 
     private Release(Map<String, String> fields, String download) {
+        this.fields = fields;
         this.download = download;
         version = fields.get("version");
         nativeVersion = Integer.parseInt(fields.get("native"));
         games = Arrays.asList(fields.get("games").split(" "));
-        String[] lib = fields.get("lib").split(" ");
-        this.lib = lib[0];
-        size = Long.parseLong(lib[1]);
     }
 
     static Release fetch(byte[] key, boolean beta) throws IOException {
@@ -72,9 +70,18 @@ final class Release {
         }
     }
 
-    byte[] lib() throws IOException {
-        byte[] data = get(download + "libphigrospp.so", size);
-        if (data.length != size || !sha256(data).equals(lib)) throw new IOException("the downloaded libphigrospp.so isn't the release's");
+    /** the release's files, discord's sdk none before format 3 */
+    Apk.Payload payload() throws IOException {
+        boolean sdk = fields.containsKey("sdk");
+        return new Apk.Payload(file("libphigrospp.so", "lib"), sdk ? file("libdiscord_partner_sdk.so", "sdk") : null,
+            sdk ? file("discord.dex", "dex") : null);
+    }
+
+    private byte[] file(String name, String field) throws IOException {
+        String[] hash = fields.get(field).split(" ");
+        long size = Long.parseLong(hash[1]);
+        byte[] data = get(download + name, size);
+        if (data.length != size || !sha256(data).equals(hash[0])) throw new IOException("the downloaded " + name + " isn't the release's");
         return data;
     }
 

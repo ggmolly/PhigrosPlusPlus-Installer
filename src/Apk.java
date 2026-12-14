@@ -19,6 +19,9 @@ import java.util.function.LongConsumer;
 final class Apk {
     private static final String ORIGINAL = "com.PigeonGames.Phigros", LABEL = "Phigros++";
     private static final String LIBMAIN = "lib/arm64-v8a/libmain.so", LIB = "lib/arm64-v8a/libphigrospp.so";
+    // discord's sdk (mod/phigrospp/discord.zig): its library, and its classes next to the game's
+    private static final String SDK = "lib/arm64-v8a/libdiscord_partner_sdk.so", DEX = "classes2.dex";
+    private static final String DISCORD = "com.discord"; // the app the sdk binds a service of, hidden unless queried
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
     private static final String LAUNCHER = "android.intent.category.LAUNCHER";
     private static final String SCHEME = "phigrospp"; // of the links that open the app (mod/phigrospp/lua/catalog.lua reads them)
@@ -27,18 +30,33 @@ final class Apk {
     // apksigner drops the source stamp, dropping it here lets a release be compared without its signature
     private static final String[] DROPPED = {"META-INF/BNDLTOOL.", "META-INF/MANIFEST.MF", "stamp-cert-sha256"};
 
+    /** what a release patches the game with: libphigrospp.so, discord's sdk library and its classes (null before it) */
+    static final class Payload {
+        final byte[] lib, sdk, dex;
+
+        Payload(byte[] lib, byte[] sdk, byte[] dex) {
+            this.lib = lib;
+            this.sdk = sdk;
+            this.dex = dex;
+        }
+    }
+
     /**
      * writes src under another package, named Phigros++ in the launcher with the ++ tab on its icon, opened by
-     * phigrospp:// links, its libmain.so loading lib, signed by signer. the other entries are copied byte for byte. returns whether src had the libmain.so
+     * phigrospp:// links, seeing the discord app, its libmain.so loading the payload's lib, signed by signer. the other
+     * entries are copied byte for byte. returns whether src had the libmain.so
      */
-    static boolean patch(File src, OutputStream dst, String pkg, byte[] lib, Signer signer, LongConsumer read)
+    static boolean patch(File src, OutputStream dst, String pkg, Payload payload, Signer signer, LongConsumer read)
             throws IOException, GeneralSecurityException {
         try (FileChannel in = new FileInputStream(src).getChannel()) {
             Signer.Output out = signer.output(dst);
             Zip.Writer zip = new Zip.Writer(out);
             byte[] libmain = null;
+            boolean base = false;
             for (Zip.Entry e : Zip.entries(in)) {
-                if (dropped(e.name) || e.name.equals(LIB)) continue;
+                if (dropped(e.name) || e.name.equals(LIB) || e.name.equals(SDK)) continue;
+                if (e.name.equals(DEX)) throw new IOException("this Phigros has a " + DEX + " of its own");
+                base |= e.name.equals("classes.dex");
                 if (e.name.equals("AndroidManifest.xml")) zip.add(e.name, manifest(Zip.read(in, e), pkg), true);
                 else if (e.name.equals("resources.arsc")) zip.add(e.name, resources(Zip.read(in, e), pkg), false);
                 else if (e.name.equals(LIBMAIN)) libmain = Zip.read(in, e);
@@ -46,9 +64,11 @@ final class Apk {
                 else zip.copy(in, e);
                 read.accept(e.offset + e.compressedSize);
             }
+            if (base && payload.dex != null) zip.add(DEX, payload.dex, true);
             if (libmain != null) {
                 zip.add(LIBMAIN, Elf.addNeeded(libmain, "libphigrospp.so"), true);
-                zip.add(LIB, lib, true);
+                zip.add(LIB, payload.lib, true);
+                if (payload.sdk != null) zip.add(SDK, payload.sdk, true);
             }
             out.finish(zip.central(), zip.end());
             return libmain != null;
@@ -91,7 +111,8 @@ final class Apk {
 
         ByteBuffer rest = ByteBuffer.wrap(Arrays.copyOfRange(data, pool + size, data.length)).order(ByteOrder.LITTLE_ENDIAN);
         int[] ids = {};
-        int idmap = 0, activity = 0, launcher = -1; // where the ids are, and inside which activity the launcher's filter is
+        // where the ids are, the application, and inside which activity the launcher's filter is
+        int idmap = 0, application = 0, activity = 0, launcher = -1;
         for (int at = 0; at < rest.capacity(); at += rest.getInt(at + 4)) {
             int kind = rest.getShort(at) & 0xFFFF;
             String element = kind == 0x0102 ? strings.get(rest.getInt(at + 20)) : "";
@@ -102,6 +123,7 @@ final class Apk {
             } else if (element.equals("activity")) {
                 activity = at + rest.getInt(at + 4);
             } else if (element.equals("application") || element.equals("category")) {
+                if (element.equals("application")) application = at;
                 int first = rest.getShort(at + 24), step = rest.getShort(at + 26), attributes = rest.getShort(at + 28);
                 for (int i = 0; i < attributes; i++) {
                     int attribute = at + 16 + first + i * step, name = rest.getInt(attribute + 4), value = rest.getInt(attribute + 8);
@@ -116,7 +138,8 @@ final class Apk {
                 }
             }
         }
-        // the launcher's activity also opens phigrospp:// links, from a browser too. only the base apk has activities
+        // the launcher's activity also opens phigrospp:// links, from a browser too, and <queries> before the
+        // application shows the discord app. only the base apk has activities
         if (launcher >= 0) {
             int name = 0;
             while (ids[name] != NAME_ATTRIBUTE) name++;
@@ -130,10 +153,13 @@ final class Apk {
                 element(strings, "category", name, "android.intent.category.DEFAULT"),
                 element(strings, "category", name, "android.intent.category.BROWSABLE"),
                 element(strings, "data", scheme, SCHEME));
-            ByteBuffer grown = Zip.le(rest.capacity() - (end - idmap) + 8 + 4 * ids.length + link.length);
+            byte[] queries = element(strings, "queries", 0, null, element(strings, "package", name, DISCORD));
+            ByteBuffer grown = Zip.le(rest.capacity() - (end - idmap) + 8 + 4 * ids.length + queries.length + link.length);
             grown.put(rest.array(), 0, idmap).putShort((short) 0x0180).putShort((short) 8).putInt(8 + 4 * ids.length);
             for (int id : ids) grown.putInt(id);
-            grown.put(rest.array(), end, launcher - end).put(link).put(rest.array(), launcher, rest.capacity() - launcher);
+            grown.put(rest.array(), end, application - end).put(queries)
+                .put(rest.array(), application, launcher - application).put(link)
+                .put(rest.array(), launcher, rest.capacity() - launcher);
             rest = grown;
         }
 

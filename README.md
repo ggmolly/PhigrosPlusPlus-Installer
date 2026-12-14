@@ -29,10 +29,11 @@ Phigros++ is an unofficial mod, not affiliated with or endorsed by Pigeon Games.
 ## How it works
 
 - `src/Release.java` reads the channel's latest Phigros++ release's manifest (`phigrospp.installer`, signed by the key in
-  `release.pub`, checked by `src/Ed25519.java`) and downloads the `libphigrospp.so` it names.
+  `release.pub`, checked by `src/Ed25519.java`) and downloads the files it names: `libphigrospp.so` and Discord's SDK
+  (its library and classes, for Phigros++'s Discord status).
 - `src/Apk.java`, `src/Elf.java` and `src/Badge.java` rewrite each split of the installed game: another package name, the
-  game's `libmain.so` loading `libphigrospp.so`, the Phigros++ label and a ++ on the icon. Every other file is copied
-  byte for byte.
+  game's `libmain.so` loading `libphigrospp.so`, Discord's SDK next to it, the Phigros++ label and a ++ on the icon.
+  Every other file is copied byte for byte.
 - `src/Signer.java` signs the splits with a key made on the phone, `src/MainActivity.java` installs them together.
 
 ## Building
