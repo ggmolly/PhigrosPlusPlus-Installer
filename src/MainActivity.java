@@ -162,8 +162,12 @@ public final class MainActivity extends Activity {
         // what's happening, with how far the install is at its end, over the bar
         LinearLayout progress = new LinearLayout(this);
         progress.setGravity(Gravity.BOTTOM);
+        progress.setBaselineAligned(false);
         status = text(15, INK, 400);
         percent = text(30, INK, 300);
+        // android aligns on the first line, which pushes the percentage out of the row when the status wraps: this
+        // padding puts it on the last line instead
+        status.setPadding(0, 0, 0, percent.getPaint().getFontMetricsInt().bottom - status.getPaint().getFontMetricsInt().bottom);
         progress.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
         progress.addView(percent);
         bar = new Bar(this, 0x24FFFFFF, INK);
