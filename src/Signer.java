@@ -15,8 +15,9 @@ import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
 import java.security.PrivateKey;
 import java.security.Signature;
-import java.security.interfaces.RSAPrivateCrtKey;
+import java.security.interfaces.RSAPrivateKey;
 import java.security.spec.PKCS8EncodedKeySpec;
+import java.security.spec.RSAKeyGenParameterSpec;
 import java.security.spec.RSAPublicKeySpec;
 
 /** signs apks with apk signature scheme v2 (source.android.com/docs/security/features/apksigning/v2) */
@@ -32,7 +33,7 @@ final class Signer {
         KeyFactory rsa = KeyFactory.getInstance("RSA");
         if (!file.exists()) {
             KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-            generator.initialize(2048);
+            generator.initialize(new RSAKeyGenParameterSpec(2048, RSAKeyGenParameterSpec.F4));
             File temporary = new File(file.getPath() + ".new");
             try (OutputStream out = new FileOutputStream(temporary)) {
                 out.write(generator.generateKeyPair().getPrivate().getEncoded());
@@ -43,9 +44,9 @@ final class Signer {
         try (DataInputStream in = new DataInputStream(new FileInputStream(file))) {
             in.readFully(encoded);
         }
-        RSAPrivateCrtKey crt = (RSAPrivateCrtKey) rsa.generatePrivate(new PKCS8EncodedKeySpec(encoded));
-        key = crt;
-        publicKey = rsa.generatePublic(new RSAPublicKeySpec(crt.getModulus(), crt.getPublicExponent())).getEncoded();
+        key = rsa.generatePrivate(new PKCS8EncodedKeySpec(encoded));
+        // some phones (Huawei on android 10) don't give an RSAPrivateCrtKey, which has the exponent: it's always F4
+        publicKey = rsa.generatePublic(new RSAPublicKeySpec(((RSAPrivateKey) key).getModulus(), RSAKeyGenParameterSpec.F4)).getEncoded();
         certificate = certificate();
     }
 
