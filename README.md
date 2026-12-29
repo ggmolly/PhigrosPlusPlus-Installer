@@ -1,50 +1,67 @@
-# Phigros++ Installer
+<div align="center">
 
-![Phigros++ Installer, which turns the Phigros on your phone into Phigros++](assets/banner.webp)
+<img src="assets/banner.webp" alt="Phigros++ Installer" width="100%">
 
-The Android app that turns the Phigros you installed from the Play Store into
-[Phigros++](https://github.com/ggmolly/PhigrosPlusPlus), a modded copy that lives next to the game. No game files are
-downloaded: it patches the ones already on your phone.
+**Turns the Phigros installed from the Play Store into [Phigros++](https://github.com/ggmolly/PhigrosPlusPlus), on the phone.**
 
-## Installing Phigros++
+[![Release](https://img.shields.io/github/v/release/ggmolly/PhigrosPlusPlus-Installer?color=8e6ff7)](https://github.com/ggmolly/PhigrosPlusPlus-Installer/releases/latest)
+[![phigros.tools](https://img.shields.io/website?url=https%3A%2F%2Fphigros.tools&label=phigros.tools)](https://phigros.tools)
+[![Discord](https://img.shields.io/discord/1571608099385770104?label=Discord&logo=discord&logoColor=white&color=5865f2)](https://discord.gg/SY377cGuAn)
+[![License](https://img.shields.io/github/license/ggmolly/PhigrosPlusPlus-Installer)](LICENSE)
 
-1. Install Phigros from the Play Store.
-2. Download `phigrospp-installer.apk` from the [latest release](https://github.com/ggmolly/PhigrosPlusPlus-Installer/releases/latest)
-   and open it (allow your browser or file manager to install apps when Android asks).
-3. Tap **Install Phigros++**. The installer fetches the latest Phigros++ and checks it against the release key, patches
-   the game and installs it.
+[Install](https://github.com/ggmolly/PhigrosPlusPlus-Installer/releases/latest) · [Phigros++](https://github.com/ggmolly/PhigrosPlusPlus) · [Docs](https://docs.phigros.tools) · [iOS](https://github.com/ggmolly/PhigrosPlusPlus-Installer-iOS) · [Discord](https://discord.gg/SY377cGuAn)
 
-Phigros++ updates itself from inside the game. When the game updates, or Phigros++ needs a new app, open the installer
-again and tap **Update**: your Phigros++ data is kept. Pull the screen down to check for a new release.
+</div>
 
-**Stable** installs the latest release, **Beta** the newest one, beta or not, to try what's coming first. The game
-opens the installer on the channel picked in its Updates channel setting. Going back to Stable from a beta installs
-the stable release again.
+<table>
+  <tr>
+    <td><img src="assets/installer.webp" alt="The installer, with an update of Phigros++ to install"></td>
+    <td><img src="https://raw.githubusercontent.com/ggmolly/PhigrosPlusPlus/HEAD/assets/hud.webp" alt="A song in Phigros++"></td>
+  </tr>
+</table>
 
-The **Details** box lists your device, the game's files and each step: include a screenshot of it when reporting a
-problem.
+## Features
 
-Phigros++ is an unofficial mod, not affiliated with or endorsed by Pigeon Games.
+- **Next to the game**: Phigros++ is an app of its own, made from the Phigros on the phone. The game and its save stay as they are.
+- **No root and no game files to download**: everything it patches is already there.
+- **Always the latest**: it fetches the newest Phigros++, checks it against the release key, and carries one for when GitHub can't be reached.
+- **Stable or Beta**, to stay on finished releases or try what's coming first, and go back.
+- **Updates that keep your data**, when the game changes or Phigros++ needs a new app. The rest updates from inside the game.
 
-## How it works
+## Install
 
-- `src/Release.java` reads the channel's latest Phigros++ release's manifest (`phigrospp.installer`, signed by the key in
-  `release.pub`, checked by `src/Ed25519.java`) and downloads the files it names: `libphigrospp.so` and Discord's SDK
-  (its library and classes, for Phigros++'s Discord status).
-- `src/Apk.java`, `src/Elf.java` and `src/Badge.java` rewrite each split of the installed game: another package name, the
-  game's `libmain.so` loading `libphigrospp.so`, Discord's SDK next to it, the Phigros++ label and a ++ on the icon.
-  Every other file is copied byte for byte.
-- `src/Signer.java` signs the splits with a key made on the phone, `src/MainActivity.java` installs them together.
+You need Phigros from the Play Store, on Android 7 or later.
 
-## Building
+Download `phigrospp-installer.apk` from the [latest release](https://github.com/ggmolly/PhigrosPlusPlus-Installer/releases/latest)
+and open it, allowing your browser or file manager to install apps when Android asks. Then tap **Install Phigros++**.
 
-With [Nix](https://nixos.org) (or direnv): `nix-shell --run "make release-patch"` builds `out/phigrospp-installer.apk`
-with the latest release's patch, `make` with the one built in `../mod`. `make install` puts it on the phone plugged in
-over adb.
+When something goes wrong, send a screenshot of the **Details** box with your report: it lists the device, the game's
+files and each step.
 
-Releases are built by GitHub Actions from a `v*` tag matching `android:versionName`, signed with the installer's key.
+On a jailbroken iPhone or iPad, use [the iOS installer](https://github.com/ggmolly/PhigrosPlusPlus-Installer-iOS).
+
+## Build
+
+The tools come from `shell.nix` (with direnv, or `nix-shell`):
+
+```sh
+make release-patch   # the installer, with the latest Phigros++ release
+make                 # the same, with the Phigros++ built in ../mod
+make install         # puts the one of make on the device plugged in
+```
+
+It goes in `out/`. GitHub Actions builds the releases from a `v*` tag matching `android:versionName`, signed with the
+installer's key.
+
+## Layout
+
+- `src/Release.java` finds the release, and checks its signature with `release.pub` and `src/Ed25519.java`.
+- `src/Apk.java` rewrites the game's APKs to load Phigros++ under another package name, with `src/Elf.java`, `src/Zip.java`
+  and `src/Badge.java`, which draws the ++ on the icon.
+- `src/Signer.java` signs them with a key made on the phone.
+- `src/MainActivity.java` is the app's screen, and installs them. `src/Fog.java`, `src/Slant.java` and `src/Bar.java` draw it.
 
 ## License
 
-AGPL-3.0-or-later, see `LICENSE`. The app is set in Saira (`fonts/Saira.ttf`, the letters it needs), under the OFL:
-see `LICENSES/Saira-OFL.txt`.
+Released under the [AGPL-3.0](LICENSE). The Saira font keeps its own license, in [`LICENSES/`](LICENSES). Phigros++ is an
+unofficial fan project, not affiliated with Pigeon Games.
