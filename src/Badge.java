@@ -11,7 +11,7 @@ import java.io.IOException;
 
 /** the installer's ++ tab drawn in the corner of the game's icon, like mod/scripts/patch_apk.py's badge() */
 final class Badge {
-    // the tab in its own units: 60 wide, 40 high, leaning 12, with a + centred at (23, 20) and (42, 20)
+    // the tab in its own units: 60 wide, 40 high, leaning 12, with a + centered at (23, 20) and (42, 20)
     private static final float WIDTH = 60, HEIGHT = 40, LEAN = 12, ARM = 8, BAR = 2.5f;
     private static final float[] PLUSES = {23, 42};
 

@@ -66,7 +66,7 @@ import javax.net.ssl.SSLException;
 
 public final class MainActivity extends Activity {
     private static final String GAME = "com.PigeonGames.Phigros", PACKAGE = "sh.molly.phigrosplusplus", TAG = "phigros++";
-    // phigros.tools' colours: glass panels and their hairline, text, secondary and faint text, what went well, and
+    // phigros.tools' colors: glass panels and their hairline, text, secondary and faint text, what went well, and
     // the game state's
     private static final int PANEL = 0x800A050C, HAIRLINE = 0x1FFFFFFF, INK = 0xFFFFFFFF, MUTED = 0xA8FFFFFF,
         FAINT = 0x66FFFFFF, GLOW = 0xFF8FDCFF, WARN = 0xFFF2C65A, NEGATIVE = 0xFFFF9D94;
@@ -388,7 +388,7 @@ public final class MainActivity extends Activity {
     }
 
     // a wide screen (a tablet held sideways) puts the details beside the installer, a narrow one under it. either
-    // way the content stays readable: centred, and no wider than it needs
+    // way the content stays readable: centered, and no wider than it needs
     private void fit() {
         DisplayMetrics screen = getResources().getDisplayMetrics();
         boolean wide = screen.widthPixels >= dp(840) && screen.widthPixels > screen.heightPixels;
@@ -765,7 +765,7 @@ public final class MainActivity extends Activity {
                     + "your save, turn on \"Sync to phigros.tools\" in it and write down the 16 words.";
             case PackageInstaller.STATUS_FAILURE_ABORTED:
                 return message.contains("VERIFICATION") ? "Android's app check stopped it or was dismissed. Try again and choose to install anyway."
-                    : "the install was cancelled. Try again and accept it when Android asks.";
+                    : "the install was canceled. Try again and accept it when Android asks.";
             case PackageInstaller.STATUS_FAILURE_BLOCKED:
                 return "this device blocked it (" + message + ").";
             default:

@@ -10,12 +10,12 @@ import android.graphics.Rect;
 import android.graphics.Shader;
 import android.view.View;
 
-/** the backdrop of phigros.tools and of the game's menus: nine blurred colours, and a few lights drifting over them */
+/** the backdrop of phigros.tools and of the game's menus: nine blurred colors, and a few lights drifting over them */
 final class Fog extends View {
-    // the title screen's colours, a 3x3 grid read row by row
+    // the title screen's colors, a 3x3 grid read row by row
     private static final int[] COLOURS = {0xFF3D4450, 0xFF2A2433, 0xFF2C5356, 0xFF4A3A3C, 0xFF55303A, 0xFF3A2C40,
         0xFF35505A, 0xFF4A1C4C, 0xFF3F5A58};
-    // each colour's glow, back to front: its index, centre and radii as fractions of the screen
+    // each color's glow, back to front: its index, center and radii as fractions of the screen
     private static final float[][] SPOTS = {{8, 1, 1, .55f, .6f}, {6, 0, 1, .55f, .6f}, {2, 1, 0, .55f, .6f},
         {0, 0, 0, .55f, .6f}, {5, 1.04f, .5f, .45f, .55f}, {3, -.04f, .5f, .45f, .55f}, {7, .5f, 1.06f, .5f, .5f},
         {1, .5f, -.06f, .5f, .5f}, {4, .5f, .45f, .55f, .5f}};
@@ -50,7 +50,7 @@ final class Fog extends View {
         drift.cancel();
     }
 
-    // the colours are painted once, small: stretched over the screen they blur by themselves
+    // the colors are painted once, small: stretched over the screen they blur by themselves
     @Override
     protected void onSizeChanged(int w, int h, int oldW, int oldH) {
         bounds.set(0, 0, w, h);
