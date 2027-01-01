@@ -3,6 +3,8 @@ package sh.molly.phigrosplusplus.installer;
 import android.animation.TimeInterpolator;
 import android.app.Activity;
 import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInstaller;
@@ -17,6 +19,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.os.storage.StorageManager;
 import android.provider.Settings;
 import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
@@ -46,6 +49,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
@@ -56,6 +62,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.net.ssl.SSLException;
 
 public final class MainActivity extends Activity {
     private static final String GAME = "com.PigeonGames.Phigros", PACKAGE = "sh.molly.phigrosplusplus", TAG = "phigros++";
@@ -85,13 +92,16 @@ public final class MainActivity extends Activity {
     private ScrollView scroll;
     private final long started = SystemClock.elapsedRealtime();
     private Button install;
-    private boolean busy, installed;
+    private boolean busy, installed, resumed, confirming;
+    private Intent question; // android's confirmation of the install, which only a visible app can open
+    private static MainActivity current; // the one Result talks to
     private volatile Release release; // null while offline or before github answers: the built-in patch is used
     private volatile int permille = -1;
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        current = this;
         // the fog runs under the system's bars, the content keeps clear of them
         getWindow().setStatusBarColor(0);
         getWindow().setNavigationBarColor(0);
@@ -491,7 +501,22 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
+        if (question != null) ask();
+        else if (confirming && busy) status.setText("Installing… This can take a few minutes.");
         refresh();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        resumed = false;
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (current == this) current = null;
     }
 
     // the button installs, updates (a new patch, or the game was updated) or opens an up to date Phigros++
@@ -623,6 +648,7 @@ public final class MainActivity extends Activity {
             return;
         }
         busy = true;
+        confirming = false;
         permille = -1;
         enable(false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -633,10 +659,16 @@ public final class MainActivity extends Activity {
     private void patch() {
         PackageInstaller installer = getPackageManager().getPackageInstaller();
         int id = -1;
+        long total = 0, before = 0;
         try {
+            // an install that was never confirmed keeps its copy of the game for days
+            for (PackageInstaller.SessionInfo old : installer.getMySessions()) {
+                log("dropping unfinished session " + old.getSessionId());
+                installer.abandonSession(old.getSessionId());
+            }
             List<String> apks = apks();
-            long total = 0, before = 0;
             for (String apk : apks) total += new File(apk).length();
+            reserve(total);
             Apk.Payload payload = payload();
             log("payload libphigrospp.so " + mb(payload.lib.length) + (payload.sdk != null ? ", discord sdk " + mb(payload.sdk.length) : ""));
             Signer signer = new Signer(new File(getFilesDir(), "key"));
@@ -663,31 +695,90 @@ public final class MainActivity extends Activity {
                     percent.setText("");
                 });
                 log("committing, free " + mb(getFilesDir().getUsableSpace()));
-                Intent result = new Intent(this, MainActivity.class);
+                Intent result = new Intent(this, Result.class);
                 int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
-                session.commit(PendingIntent.getActivity(this, 0, result, flags).getIntentSender());
+                session.commit(PendingIntent.getBroadcast(this, 0, result, flags).getIntentSender());
             }
         } catch (Exception e) {
             log("patching failed: " + Log.getStackTraceString(e).trim());
+            // android hides why writing to the session failed: a full disk reads as a broken pipe
+            boolean full = id != -1 && getFilesDir().getUsableSpace() < total - before;
             if (id != -1) installer.abandonSession(id);
-            failed("Patching failed: " + e);
+            failed(full ? FULL : reason(e));
         }
     }
 
-    // the install session reports here, with launchMode singleTop
+    private static final String FULL = "not enough storage. Free up some space, then try again.";
+
+    // makes room for the patched game, clearing other apps' caches when android has to
+    private void reserve(long size) throws IOException {
+        StorageManager storage = getSystemService(StorageManager.class);
+        long free = Build.VERSION.SDK_INT >= 26 ? storage.getAllocatableBytes(StorageManager.UUID_DEFAULT) : getFilesDir().getUsableSpace();
+        log("needs " + mb(size) + ", " + mb(free) + " can be used");
+        if (free < size) throw new IOException("not enough storage. It needs " + mb(size) + " and this device has " + mb(free)
+            + " free. Free up some space, then try again.");
+        if (Build.VERSION.SDK_INT >= 26) storage.allocateBytes(StorageManager.UUID_DEFAULT, size);
+    }
+
+    private static String reason(Exception e) {
+        if (e instanceof UnknownHostException || e instanceof SocketException || e instanceof SocketTimeoutException || e instanceof SSLException)
+            return "the download failed. Check your connection, then try again.";
+        return e instanceof IOException && e.getMessage() != null ? e.getMessage() : e.toString();
+    }
+
+    /** what android says of the install session, told even while another app is in front */
+    public static final class Result extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (current != null) current.result(intent);
+        }
+    }
+
+    private void ask() {
+        Intent confirm = question;
+        question = null;
+        confirming = true;
+        status.setText("Accept the install when Android asks.");
+        startActivity(confirm);
+    }
+
+    private void result(Intent intent) {
+        int code = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        if (code == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            log("android asks to confirm the install");
+            question = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (resumed) ask();
+            return;
+        }
+        String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+        log("install status " + code + ": " + message);
+        if (code == PackageInstaller.STATUS_SUCCESS) done("Phigros++ is installed.");
+        else failed(refusal(code, String.valueOf(message)));
+    }
+
+    private static String refusal(int code, String message) {
+        switch (code) {
+            case PackageInstaller.STATUS_FAILURE_STORAGE:
+                return FULL;
+            case PackageInstaller.STATUS_FAILURE_CONFLICT:
+                return "the one on this device is signed with another key. Uninstall it first. Its data goes with it: to keep "
+                    + "your save, turn on \"Sync to phigros.tools\" in it and write down the 16 words.";
+            case PackageInstaller.STATUS_FAILURE_ABORTED:
+                return message.contains("VERIFICATION") ? "Android's app check stopped it or was dismissed. Try again and choose to install anyway."
+                    : "the install was cancelled. Try again and accept it when Android asks.";
+            case PackageInstaller.STATUS_FAILURE_BLOCKED:
+                return "this device blocked it (" + message + ").";
+            default:
+                return "Android refused it (" + message + ").";
+        }
+    }
+
+    // the game opens the installer on its channel, with launchMode singleTop
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         String asked = intent.getStringExtra("channel");
         if (asked != null) choose(asked.equals("Beta"));
-        if (!intent.hasExtra(PackageInstaller.EXTRA_STATUS)) return;
-        int code = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
-        log("install status " + code + ": " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
-        if (code == PackageInstaller.STATUS_PENDING_USER_ACTION) startActivity((Intent) intent.getParcelableExtra(Intent.EXTRA_INTENT));
-        else if (code == PackageInstaller.STATUS_SUCCESS) done("Phigros++ is installed.");
-        else if (code == PackageInstaller.STATUS_FAILURE_CONFLICT)
-            failed("Phigros++ is already installed with another signature, uninstall it first.");
-        else failed("Installing failed: " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
     }
 
     // permille of all the splits' bytes, so the bar fills once across the whole install
@@ -707,8 +798,8 @@ public final class MainActivity extends Activity {
         finish(text, GLOW, true);
     }
 
-    private void failed(String text) {
-        finish(text, NEGATIVE, false);
+    private void failed(String why) {
+        finish("Couldn't install Phigros++: " + why, NEGATIVE, false);
     }
 
     private void finish(String text, int color, boolean ok) {
