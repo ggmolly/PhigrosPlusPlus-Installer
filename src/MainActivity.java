@@ -92,8 +92,10 @@ public final class MainActivity extends Activity {
     private ScrollView scroll;
     private final long started = SystemClock.elapsedRealtime();
     private Button install;
-    private boolean busy, installed, resumed, confirming;
+    private boolean busy, installed, resumed, confirming, unanswered;
     private Intent question; // android's confirmation of the install, which only a visible app can open
+    private int session; // the one it's about, and its progress when android asked
+    private float askedAt;
     private static MainActivity current; // the one Result talks to
     private volatile Release release; // null while offline or before github answers: the built-in patch is used
     private volatile int permille = -1;
@@ -163,7 +165,8 @@ public final class MainActivity extends Activity {
         install.setBackground(new Slant(INK));
         install.setForeground(new RippleDrawable(ColorStateList.valueOf(0x33000000), null, new Slant(INK)));
         install.setOnClickListener(v -> {
-            if (installed) startActivity(getPackageManager().getLaunchIntentForPackage(PACKAGE));
+            if (unanswered) ask();
+            else if (installed) startActivity(getPackageManager().getLaunchIntentForPackage(PACKAGE));
             else install();
         });
         LinearLayout.LayoutParams button = spaced(18);
@@ -502,8 +505,22 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
-        if (question != null) ask();
-        else if (confirming && busy) status.setText("Installing… This can take a few minutes.");
+        unanswered = false;
+        if (question != null && !confirming) ask();
+        else if (question != null) {
+            status.setText("Installing… This can take a few minutes.");
+            install.postDelayed(this::remind, 1000);
+        }
+        refresh();
+    }
+
+    // android's confirmation can close without an answer. the session's progress only moves once accepted, a moment
+    // after this screen is back
+    private void remind() {
+        if (question == null || !resumed) return;
+        PackageInstaller.SessionInfo info = getPackageManager().getPackageInstaller().getSessionInfo(session);
+        unanswered = info != null && info.getProgress() == askedAt;
+        if (unanswered) status.setText("Android is still waiting for you to accept the install.");
         refresh();
     }
 
@@ -536,9 +553,9 @@ public final class MainActivity extends Activity {
             // Phigros++ (a beta, with Stable picked) goes back to the channel's release
             installed = version.equals(ours) && bundle != null && target() == Integer.parseInt(bundle[0]);
             boolean back = !installed && bundle != null && release != null && Release.newer(bundle[1], release.version);
-            install.setText((installed ? "Open Phigros++" : back ? "Go back to Phigros++ " + release.version
+            install.setText((unanswered ? "Accept the install" : installed ? "Open Phigros++" : back ? "Go back to Phigros++ " + release.version
                 : ours == null ? "Install Phigros++" : "Update Phigros++") + "  →");
-            enable(!busy && (installed || supported));
+            enable(unanswered || !busy && (installed || supported));
         } catch (PackageManager.NameNotFoundException e) {
             game.setText("Phigros isn't installed");
             state.setText("Get it from the Play Store first, then come back here.");
@@ -735,11 +752,9 @@ public final class MainActivity extends Activity {
     }
 
     private void ask() {
-        Intent confirm = question;
-        question = null;
         confirming = true;
         status.setText("Accept the install when Android asks.");
-        startActivity(confirm);
+        startActivity(question);
     }
 
     private void result(Intent intent) {
@@ -747,6 +762,9 @@ public final class MainActivity extends Activity {
         if (code == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             log("android asks to confirm the install");
             question = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            session = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
+            PackageInstaller.SessionInfo info = getPackageManager().getPackageInstaller().getSessionInfo(session);
+            if (info != null) askedAt = info.getProgress();
             if (resumed) ask();
             return;
         }
@@ -804,7 +822,8 @@ public final class MainActivity extends Activity {
 
     private void finish(String text, int color, boolean ok) {
         runOnUiThread(() -> {
-            busy = false;
+            busy = unanswered = false;
+            question = null;
             bar.sweeping(false);
             bar.setVisibility(ok ? View.VISIBLE : View.GONE);
             status.setTextColor(color);
